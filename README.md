@@ -12,6 +12,8 @@ across logins and devices.
 
 - **User accounts** – sign up with email/password; your learning path, generated module content,
   and quiz cache persist across logins and devices instead of resetting.
+- **Password reset** – "Forgot password?" emails a signed, 1-hour reset link (optional: needs SMTP
+  settings; the rest of the app works without them).
 - **Smart input detection** – automatically figures out whether you typed a *topic* or a *question*.
 - **Learning paths** – enter a topic (e.g. *"Data Structures"*) and get a 6-module curriculum,
   each with 5 subtopics, ordered from basics to advanced.
@@ -44,7 +46,7 @@ across logins and devices.
 
 - **Backend:** Python, [Flask](https://flask.palletsprojects.com/)
 - **Auth & database:** `Flask-Login` (sessions/auth), `Flask-SQLAlchemy` + SQLite (accounts,
-  saved learning paths)
+  saved learning paths), `Flask-Mail` + `itsdangerous` (password-reset emails with signed tokens)
 - **AI:** [Google Gemini API](https://ai.google.dev/) via the `google-genai` SDK
 - **Frontend:** HTML + Jinja2 templates, CSS
 - **Other:** `markdown`, `requests`, `python-dotenv`
@@ -69,6 +71,8 @@ Student_Chatbot/
     ├── index.html         # Home page (enter a topic/question)
     ├── login.html         # Log in page
     ├── signup.html        # Sign up page
+    ├── forgot_password.html  # Request a reset link
+    ├── reset_password.html   # Set a new password from the emailed link
     ├── result.html        # Learning-path results
     ├── response.html      # Step-by-step answer to a question
     ├── _chat_widget.html  # AI chat panel, included on every module page
@@ -107,6 +111,10 @@ GEMINI_API_KEY=your_key_here
 Optionally also set `FLASK_SECRET_KEY` in `.env` to a random string — without it, a new key is
 generated every time the server restarts, which logs everyone out (session cookies become invalid).
 
+**Optional – password-reset emails.** To enable "Forgot password?", fill in the `MAIL_*` values in
+`.env` (for Gmail, create an [App Password](https://myaccount.google.com/apppasswords)). If they're
+left blank, everything else still works; reset emails just won't be sent.
+
 The SQLite database (`instance/app.db`) is created automatically on first run — no setup needed.
 
 ### 4. Run the app
@@ -125,6 +133,8 @@ Open your browser at **http://127.0.0.1:5001**
 | `/signup`        | Create an account (email + password)          | No |
 | `/login`         | Log in                                        | No |
 | `/logout`        | Log out                                       | Yes |
+| `/forgot-password` | Request a password-reset email              | No |
+| `/reset-password/<token>` | Set a new password (link valid 1 hour) | No |
 | `/generate`      | Processes input → learning path or answer     | Yes |
 | `/1` … `/6`      | Module pages with content + video links       | Yes |
 | `/q1` … `/q6`    | Quizzes for each module                       | Yes |
@@ -157,7 +167,7 @@ Routes marked "Auth required" redirect to `/login` if you're not signed in.
 - Persist chat history across page navigation (currently resets on refresh/module switch).
 - Support multiple saved learning paths per account, with history instead of overwriting.
 - Caching AI responses to reduce API usage.
-- Password reset / email verification flow.
+- Email verification on signup.
 
 ---
 
