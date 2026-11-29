@@ -6,6 +6,8 @@ content**, **recommended YouTube tutorials**, and **auto-generated quizzes** —
 chat available right on every module page. Each account's learning path is saved and persists
 across logins and devices.
 
+![Demo of the app: topic to learning path, module page, quiz, and AI chat](screenshots/demo.gif)
+
 ---
 
 ## ✨ Features
