@@ -6,6 +6,8 @@ from google.genai import types
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import (LoginManager, UserMixin, login_user, logout_user,
                          login_required, current_user)
+from flask_mail import Mail, Message
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from werkzeug.security import generate_password_hash, check_password_hash
 import requests
 import re
@@ -82,9 +84,22 @@ app.secret_key = os.getenv("FLASK_SECRET_KEY") or secrets.token_hex(32)
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///app.db"
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
+app.config["MAIL_SERVER"] = os.getenv("MAIL_SERVER", "smtp.gmail.com")
+app.config["MAIL_PORT"] = int(os.getenv("MAIL_PORT", 587))
+app.config["MAIL_USE_TLS"] = os.getenv("MAIL_USE_TLS", "true").lower() == "true"
+app.config["MAIL_USERNAME"] = os.getenv("MAIL_USERNAME")
+app.config["MAIL_PASSWORD"] = os.getenv("MAIL_PASSWORD")
+app.config["MAIL_DEFAULT_SENDER"] = os.getenv("MAIL_USERNAME")
+
 db = SQLAlchemy(app)
+mail = Mail(app)
 login_manager = LoginManager(app)
 login_manager.login_view = "login"  # type: ignore
+
+# Signs password-reset tokens (separate salt from the session cookie so a
+# leaked reset link can't be reused to forge a login session, or vice versa).
+reset_serializer = URLSafeTimedSerializer(app.secret_key)  # type: ignore
+RESET_TOKEN_MAX_AGE = 3600  # 1 hour
 
 
 class User(UserMixin, db.Model):
@@ -271,7 +286,8 @@ def signup():
         if User.query.filter_by(email=email).first():
             return render_template("signup.html", error="That email is already registered.")
 
-        user = User(email=email, password_hash=generate_password_hash(password))
+        user = User(email=email, password_hash=generate_password_hash(
+            password))  # type: ignore
         db.session.add(user)
         db.session.commit()
         login_user(user, remember=True)
@@ -300,6 +316,71 @@ def login():
 def logout():
     logout_user()
     return redirect(url_for("home"))
+
+
+@app.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        user = User.query.filter_by(email=email).first()
+        if user:
+            token = reset_serializer.dumps(user.email, salt="password-reset")
+            reset_url = url_for("reset_password", token=token, _external=True)
+            msg = Message("Reset your LearnPath AI password",
+                          recipients=[user.email])
+            msg.body = (
+                "Hi,\n\n"
+                "Click the link below to reset your LearnPath AI password. "
+                f"This link expires in 1 hour.\n\n{reset_url}\n\n"
+                "If you didn't request this, you can safely ignore this email."
+            )
+            try:
+                mail.send(msg)
+            except Exception as e:
+                print(f"Failed to send password reset email: {e}")
+
+        # Always show the same message whether or not the email is registered,
+        # so this form can't be used to check which emails have an account.
+        return render_template(
+            "forgot_password.html",
+            message="If that email is registered, a reset link has been sent.")
+
+    return render_template("forgot_password.html")
+
+
+@app.route("/reset-password/<token>", methods=["GET", "POST"])
+def reset_password(token):
+    try:
+        email = reset_serializer.loads(
+            token, salt="password-reset", max_age=RESET_TOKEN_MAX_AGE)
+    except SignatureExpired:
+        return render_template(
+            "reset_password.html", expired=True,
+            error="This reset link has expired. Please request a new one.")
+    except BadSignature:
+        return render_template(
+            "reset_password.html", expired=True,
+            error="This reset link is invalid.")
+
+    user = User.query.filter_by(email=email).first()
+    if not user:
+        return render_template(
+            "reset_password.html", expired=True,
+            error="This reset link is invalid.")
+
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        confirm_password = request.form.get("confirm_password", "")
+        if not password:
+            return render_template("reset_password.html", error="Please enter a new password.")
+        if password != confirm_password:
+            return render_template("reset_password.html", error="Passwords don't match.")
+
+        user.password_hash = generate_password_hash(password)
+        db.session.commit()
+        return redirect(url_for("login"))
+
+    return render_template("reset_password.html")
 
 
 def classify_prompt(prompt):
@@ -767,10 +848,12 @@ def render_quiz_template(quiz_q, quiz_a=None, user_answers=None, score=None):
         for option in options:
             css_class = ""
             if graded:
-                if option == quiz_a[i]:
+                if option == quiz_a[i]:  # type: ignore
                     css_class = "quiz-correct"
+                # type: ignore
                 elif option == user_answers.get(f"question-{i}"):
                     css_class = "quiz-wrong"
+            assert user_answers is not None
             checked = "checked" if graded and user_answers.get(
                 f"question-{i}") == option else ""
             disabled = "disabled" if graded else ""
