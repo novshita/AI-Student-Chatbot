@@ -853,8 +853,7 @@ def render_quiz_template(quiz_q, quiz_a=None, user_answers=None, score=None):
                 # type: ignore
                 elif option == user_answers.get(f"question-{i}"):
                     css_class = "quiz-wrong"
-            assert user_answers is not None
-            checked = "checked" if graded and user_answers.get(
+            checked ="checked" if graded and user_answers.get(
                 f"question-{i}") == option else ""
             disabled = "disabled" if graded else ""
             quiz_html += (f'<label class="{css_class}"><input type="radio" name="question-{i}" '
